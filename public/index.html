@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suf Model — two tools, nothing else</title>
+<style>
+  :root{--bg:#0b120d;--card:#14201a;--line:#24382c;--text:#eef5ef;--muted:#9db8a6;--accent:#37d67a;--warn:#ffb84d;--bad:#ff6b6b}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+  main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+  h1{margin:8px 0 2px;font-size:30px} .sub{color:var(--muted);margin:0 0 18px}
+  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
+  .tab{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;color:var(--text);text-align:left;cursor:pointer}
+  .tab b{display:block;font-size:16px}.tab span{color:var(--muted);font-size:13px}
+  .tab.active{border-color:var(--accent);outline:1px solid var(--accent)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+  label{display:block;font-size:13px;color:var(--muted);margin:12px 0 6px}
+  input,select{width:100%;padding:13px;border-radius:10px;border:1px solid var(--line);background:#0e1712;color:var(--text);font-size:16px}
+  .presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .presets button{background:#0e1712;color:var(--text);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer}
+  .go{width:100%;margin-top:16px;padding:15px;border:0;border-radius:12px;background:var(--accent);color:#06240f;font-size:17px;font-weight:700;cursor:pointer}
+  .go:disabled{opacity:.55}
+  .code{font-size:34px;font-weight:800;letter-spacing:2px;text-align:center;margin:6px 0}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .row:last-child{border-bottom:0}.muted{color:var(--muted);font-size:13px}
+  .tag{color:var(--warn);font-size:12px;border:1px solid var(--warn);border-radius:999px;padding:1px 8px;white-space:nowrap}
+  .err{background:#2a1414;border:1px solid var(--bad);border-radius:12px;padding:14px;margin-bottom:14px}
+  .arith{font-weight:700;text-align:center;padding:10px;background:#0e1712;border-radius:10px}
+  a.btn{display:block;text-align:center;margin-top:10px;padding:13px;border-radius:12px;background:#0e1712;color:var(--accent);border:1px solid var(--accent);text-decoration:none;font-weight:700}
+  h3{margin:16px 0 4px;font-size:15px} footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px;line-height:1.6}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Suf Model</h1>
+  <p class="sub">Built by Yusuf · two tools, nothing else</p>
+
+  <div class="tabs">
+    <button class="tab active" id="tab-games"><b>Give me games</b><span>Suf model → Sporty code</span></button>
+    <button class="tab" id="tab-audit"><b>Audit my code</b><span>Sporty code → trimmed code</span></button>
+  </div>
+
+  <div id="err" class="err hidden"></div>
+
+  <section id="tool-games" class="card">
+    <label>Day</label>
+    <select id="day">
+      <option value="today">Today</option>
+      <option value="tomorrow">Tomorrow</option>
+      <option value="weekend">Weekend (Fri–Sun)</option>
+    </select>
+    <label>Target odds (max 2,000)</label>
+    <input id="target" type="number" min="2" max="2000" value="20" inputmode="decimal">
+    <div class="presets" id="presets"></div>
+    <button class="go" id="genBtn">Generate my code</button>
+    <div id="genOut"></div>
+  </section>
+
+  <section id="tool-audit" class="card hidden">
+    <label>SportyBet code (or share link)</label>
+    <input id="auditCode" type="text" placeholder="e.g. ABC123" autocomplete="off" autocapitalize="characters">
+    <label>Random seed (optional)</label>
+    <input id="seed" type="text" placeholder="-----" autocomplete="off">
+    <p class="muted">Leave blank and one is generated for you. Same code + same seed = same random cuts.</p>
+    <button class="go" id="auditBtn">Audit &amp; trim my code</button>
+    <div id="auditOut"></div>
+  </section>
+
+  <footer>
+    18+ only. Betting involves risk — no model guarantees outcomes, and long-odds tickets are long shots by construction.
+    Never stake money you cannot afford to lose. This site books share codes only; it never places bets, logs in, or takes deposits.
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (p) => (p * 100).toFixed(1) + '%';
+const kick = (t) => t ? new Date(t).toLocaleString('en-NG', {timeZone:'Africa/Lagos', weekday:'short', hour:'2-digit', minute:'2-digit'}) : '';
+
+function showTool(which) {
+  $('tool-games').classList.toggle('hidden', which !== 'games');
+  $('tool-audit').classList.toggle('hidden', which !== 'audit');
+  $('tab-games').classList.toggle('active', which === 'games');
+  $('tab-audit').classList.toggle('active', which === 'audit');
+}
+$('tab-games').onclick = () => showTool('games');
+$('tab-audit').onclick = () => showTool('audit');
+
+[5,10,20,50,100,500,1000,2000].forEach(v => {
+  const b = document.createElement('button'); b.textContent = v;
+  b.onclick = () => { $('target').value = v; };
+  $('presets').appendChild(b);
+});
+
+function showError(msg, retryFn) {
+  const e = $('err');
+  e.innerHTML = '<b>Something went wrong.</b><br>' + esc(msg) +
+    (retryFn ? '<br><button class="go" id="retryBtn">Retry</button>' : '');
+  e.classList.remove('hidden');
+  if (retryFn) $('retryBtn').onclick = () => { e.classList.add('hidden'); retryFn(); };
+  e.scrollIntoView({behavior:'smooth'});
+}
+let inFlight = false;
+async function post(path, body) {
+  if (inFlight) throw new Error('Already working on it — wait for the current request to finish.');
+  inFlight = true;
+  try {
+    const r = await fetch(path, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(55000)});
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || ('Request failed (' + r.status + ')'));
+    return data;
+  } catch (e) {
+    if (e.name === 'TimeoutError' || e.name === 'AbortError')
+      throw new Error('That took too long and was stopped safely. Nothing was booked — tap Retry.');
+    throw e;
+  } finally { inFlight = false; }
+}
+const legRow = (l, extra='') => `<div class="row"><div><b>${esc(l.match)}</b><br>
+  <span class="muted">${esc(l.market)} · ${esc(kick(l.kickoff))}${l.tournament ? ' · ' + esc(l.tournament) : ''}</span>${extra}</div>
+  <div style="text-align:right"><b>${l.odds ?? '—'}</b><br><span class="muted">${pct(l.prob)}</span></div></div>`;
+const codeBlock = (d) => `<div class="code">${esc(d.code)}</div>
+  <button class="go" onclick="navigator.clipboard.writeText('${esc(d.code)}');this.textContent='Copied ✓'">Copy code</button>
+  <a class="btn" href="${esc(d.shareUrl)}" target="_blank" rel="noopener">Open on SportyBet</a>`;
+
+async function generate() {
+  const btn = $('genBtn'); btn.disabled = true; btn.textContent = 'Building your code…';
+  $('err').classList.add('hidden');
+  try {
+    let target = Math.min(2000, Math.max(2, parseFloat($('target').value) || 20));
+    $('target').value = target;
+    const d = await post('/api/generate', {day: $('day').value, target});
+    $('genOut').innerHTML = codeBlock(d) +
+      `<p class="arith">${d.legs.length} legs · total odds ${d.totalOdds} · target ${d.target}${d.reached ? ' ✓ reached' : ''}</p>
+       <p class="muted">Model joint chance: ${pct(d.jointChance)} (roughly 1 in ${Math.max(1, Math.round(1/Math.max(d.jointChance,1e-9))).toLocaleString()}).
+       Riskiest legs: ${d.riskiest.map(r => esc(r.match) + ' (' + pct(r.prob) + ')').join(', ')}.</p>
+       ${d.note ? '<p class="muted">' + esc(d.note) + '</p>' : ''}
+       <h3>Legs (safest first)</h3>` +
+      d.legs.map(l => legRow(l, (l.chase ? ' <span class="tag">chase leg</span>' : '') +
+        (l.noStats ? ' <span class="tag">no-stats proxy</span>' : ''))).join('');
+  } catch (e) { showError(e.message, generate); }
+  btn.disabled = false; btn.textContent = 'Generate my code';
+}
+$('genBtn').onclick = generate;
+
+async function audit() {
+  const btn = $('auditBtn'); btn.disabled = true; btn.textContent = 'Auditing…';
+  $('err').classList.add('hidden');
+  try {
+    const d = await post('/api/audit', {code: $('auditCode').value, seed: $('seed').value});
+    if (!$('seed').value.trim()) $('seed').value = d.seed;
+    const stageHtml = d.stages.filter(s => s.removed.length).map(s =>
+      `<h3>Removed — ${esc(s.stage)} (${s.removed.length})</h3>` +
+      s.removed.map(l => legRow(l, l.flags && l.flags.length ?
+        '<br><span class="muted">' + esc(l.flags.join('; ')) + '</span>' : '')).join('')).join('');
+    $('auditOut').innerHTML = codeBlock(d) +
+      `<p class="arith">${esc(d.arithmetic)}</p>
+       <p class="muted">Seed used: <b>${esc(d.seed)}</b> · kept total odds ${d.totalOdds}. ${esc(d.randomNote)}</p>
+       ${d.suspended.length ? '<h3>Removed — suspended/live (' + d.suspended.length + ')</h3>' +
+         d.suspended.map(l => legRow(l, '<br><span class="muted">' + esc(l.reason) + '</span>')).join('') : ''}
+       ${d.duplicates.length ? '<h3>Removed — duplicates (' + d.duplicates.length + ')</h3>' +
+         d.duplicates.map(l => legRow(l)).join('') : ''}
+       ${stageHtml}
+       <h3>Kept (${d.keptCount})</h3>` + d.kept.map(l => legRow(l)).join('');
+  } catch (e) { showError(e.message, audit); }
+  btn.disabled = false; btn.textContent = 'Audit & trim my code';
+}
+$('auditBtn').onclick = audit;
+</script>
+</body>
+</html>
