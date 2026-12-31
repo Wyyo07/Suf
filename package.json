@@ -1,0 +1,8 @@
+{
+  "name": "suf-model",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Suf Model — two tools: Suf model games as a SportyBet code, and scaled 8-2-3-2-2 audit of a SportyBet code.",
+  "scripts": { "start": "node server.js", "dev": "node server.js" },
+  "engines": { "node": ">=18" }
+}
