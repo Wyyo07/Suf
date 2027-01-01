@@ -1,5 +1,6 @@
 const { upcomingEvents, bookCode, SportyError } = require('../lib/sporty');
 const { candidatesForEvent } = require('../lib/model');
+const { statsForEvents } = require('../lib/stats');
 
 // Day window in Africa/Lagos (UTC+1, no DST).
 function lagosDayStart(offsetDays) {
@@ -20,7 +21,11 @@ function windowFor(day) {
   return [Date.now(), lagosDayStart(1)];
 }
 
+// Simulated-reality and youth/reserve fixtures are not real Suf-model games.
+const EXCLUDE = /simulated reality|\bSRL\b|primavera|youth|reserve|\bU1[5-9]\b|\bU2[0-3]\b/i;
+
 module.exports = async (req, res) => {
+  const started = Date.now();
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const day = ['today', 'tomorrow', 'weekend'].includes(body.day) ? body.day : 'today';
@@ -32,19 +37,39 @@ module.exports = async (req, res) => {
     const hours = Math.min(168, Math.max(24, Math.ceil((to - Date.now()) / 3600e3) + 2));
     const events = await upcomingEvents(hours, from, to);
     const now = Date.now();
-    const pool = events
-      .filter((e) => e.estimateStartTime > now + 10 * 60e3 && e.estimateStartTime >= from && e.estimateStartTime < to)
-      .map(candidatesForEvent)
+    const fixtures = events.filter((e) =>
+      e.estimateStartTime > now + 10 * 60e3 &&
+      e.estimateStartTime >= from && e.estimateStartTime < to &&
+      !EXCLUDE.test(`${e.category} ${e.tournament} ${e.homeTeamName} ${e.awayTeamName}`));
+
+    // Real team stats (ESPN standings + schedules, cached 6h). Deadline keeps
+    // total generate time well inside the function limit; matches whose stats
+    // do not load in time stay labelled proxy instead of blocking the code.
+    let statsMap = new Map();
+    try {
+      statsMap = await statsForEvents(fixtures, { maxMatches: 84, deadlineMs: 30000 });
+    } catch { statsMap = new Map(); }
+
+    const pool = fixtures
+      .map((e) => candidatesForEvent(e, statsMap.get(e.eventId) || null))
       .filter(Boolean)
       .filter((l) => isFinite(l.odds) && l.odds > 1.0);
 
     if (!pool.length) {
       return res.status(422).json({ error: `No eligible ${day} games found on SportyBet right now. Try another day.` });
     }
+    const coverage = {
+      candidates: pool.length,
+      full: pool.filter((l) => l.statsQuality === 'full').length,
+      table: pool.filter((l) => l.statsQuality === 'table').length,
+      proxy: pool.filter((l) => l.statsQuality === 'proxy').length,
+    };
 
-    // Tiers: quality (>=1.18 and strong prob), then >=1.18, then chase (<1.18
-    // or weak prob, labelled). Within a tier, safest (highest prob) first.
-    const tier = (l) => (l.odds >= 1.18 && l.prob >= 0.65 ? 0 : l.odds >= 1.18 ? 1 : 2);
+    // Tiers: quality (real stats, >=1.18, strong prob), then >=1.18, then
+    // chase (<1.18 or weak/proxy, labelled). Within a tier, highest model
+    // probability first. Odds never rank safety.
+    const tier = (l) => (l.odds >= 1.18 && l.prob >= 0.65 && l.statsQuality !== 'proxy'
+      ? 0 : l.odds >= 1.18 && l.statsQuality !== 'proxy' ? 1 : 2);
     pool.sort((a, b) => tier(a) - tier(b) || b.prob - a.prob);
 
     const legs = [];
@@ -61,16 +86,19 @@ module.exports = async (req, res) => {
     const riskiest = legs.slice().sort((a, b) => a.prob - b.prob).slice(0, 3)
       .map((l) => ({ match: l.match, market: l.market, prob: l.prob }));
 
+    if (res.setHeader) res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({
       code: booked.shareCode,
       shareUrl: `https://www.sportybet.com/?shareCode=${booked.shareCode}&c=ng`,
       day, target, reached,
       totalOdds: Math.round(total * 100) / 100,
-      jointChance: joint, riskiest,
+      jointChance: joint, riskiest, coverage,
+      generateMs: Date.now() - started,
       legs: legs.map((l) => ({
         match: l.match, tournament: l.tournament, kickoff: l.kickoff,
         market: l.market, odds: l.odds, prob: Math.round(l.prob * 1000) / 1000,
-        chase: !!l.chase, noStats: !!l.noStats,
+        chase: !!l.chase, noStats: !!l.noStats, statsQuality: l.statsQuality,
+        xgHome: l.xgHome, xgAway: l.xgAway, reason: l.reason,
       })),
       note: reached ? null : 'Fixture pool ran out before the target — this is the closest the pool supports. Try the weekend pool for bigger targets.',
     });
