@@ -125,7 +125,10 @@ const codeBlock = (d) => `<div class="code">${esc(d.code)}</div>
   <a class="btn" href="${esc(d.shareUrl)}" target="_blank" rel="noopener">Open on SportyBet</a>`;
 
 async function generate() {
-  const btn = $('genBtn'); btn.disabled = true; btn.textContent = 'Building your code…';
+  const btn = $('genBtn'); btn.disabled = true;
+  const stages = ['Loading fixtures…','Fetching team stats (home/away splits, blank rates)…','Running the Suf model…','Booking your Sporty code…'];
+  let si = 0; btn.textContent = stages[0];
+  const ticker = setInterval(() => { si = Math.min(si + 1, stages.length - 1); btn.textContent = stages[si]; }, 6000);
   $('err').classList.add('hidden');
   try {
     let target = Math.min(2000, Math.max(2, parseFloat($('target').value) || 20));
@@ -135,11 +138,16 @@ async function generate() {
       `<p class="arith">${d.legs.length} legs · total odds ${d.totalOdds} · target ${d.target}${d.reached ? ' ✓ reached' : ''}</p>
        <p class="muted">Model joint chance: ${pct(d.jointChance)} (roughly 1 in ${Math.max(1, Math.round(1/Math.max(d.jointChance,1e-9))).toLocaleString()}).
        Riskiest legs: ${d.riskiest.map(r => esc(r.match) + ' (' + pct(r.prob) + ')').join(', ')}.</p>
+       ${d.coverage ? '<p class="muted">Real team stats: ' + d.coverage.full + ' full (splits + blank rates), ' +
+         d.coverage.table + ' table-only, ' + d.coverage.proxy + ' proxy of ' + d.coverage.candidates +
+         ' candidate games. Odds never rank safety — only the 1.18 floor and target maths.</p>' : ''}
        ${d.note ? '<p class="muted">' + esc(d.note) + '</p>' : ''}
        <h3>Legs (safest first)</h3>` +
       d.legs.map(l => legRow(l, (l.chase ? ' <span class="tag">chase leg</span>' : '') +
-        (l.noStats ? ' <span class="tag">no-stats proxy</span>' : ''))).join('');
+        (l.noStats ? ' <span class="tag">no-stats proxy</span>' : '') +
+        (l.reason ? '<br><span class="muted">' + esc(l.reason) + '</span>' : ''))).join('');
   } catch (e) { showError(e.message, generate); }
+  clearInterval(ticker);
   btn.disabled = false; btn.textContent = 'Generate my code';
 }
 $('genBtn').onclick = generate;
