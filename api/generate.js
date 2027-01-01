@@ -74,11 +74,37 @@ module.exports = async (req, res) => {
 
     const legs = [];
     let total = 1;
+    // Correlation guard: cap legs from the same lower league (shared
+    // low-scoring round can sink several together). Second pass fills
+    // only if the target is still unreached (site reaches its target).
+    const lowerCount = {};
+    const deferred = [];
     for (const leg of pool) {
+      if (total >= target || legs.length >= 50) break;
+      if (leg.lowerLeague && (lowerCount[leg.leagueKey] || 0) >= 3) { deferred.push(leg); continue; }
+      leg.chase = tier(leg) === 2 || leg.prob < 0.6;
+      legs.push(leg); total *= leg.odds;
+      if (leg.lowerLeague) lowerCount[leg.leagueKey] = (lowerCount[leg.leagueKey] || 0) + 1;
+    }
+    for (const leg of deferred) {
       if (total >= target || legs.length >= 50) break;
       leg.chase = tier(leg) === 2 || leg.prob < 0.6;
       legs.push(leg); total *= leg.odds;
     }
+    // Final guard immediately before booking: fresh list only, one leg per
+    // match, and every kickoff still in the future (stats fetching can take
+    // ~30s, so re-check against the clock now, not pool-build time).
+    const seenEvents = new Set();
+    const finalLegs = legs.filter((l) => {
+      if (seenEvents.has(l.eventId)) return false;
+      seenEvents.add(l.eventId);
+      return l.kickoff > Date.now() + 5 * 60e3;
+    });
+    if (!finalLegs.length) {
+      return res.status(422).json({ error: 'All candidate games are about to start. Try tomorrow or the weekend pool.' });
+    }
+    legs.length = 0; legs.push(...finalLegs);
+    total = legs.reduce((p, l) => p * l.odds, 1);
     const reached = total >= target;
 
     const booked = await bookCode(legs);
@@ -97,7 +123,7 @@ module.exports = async (req, res) => {
       legs: legs.map((l) => ({
         match: l.match, tournament: l.tournament, kickoff: l.kickoff,
         market: l.market, odds: l.odds, prob: Math.round(l.prob * 1000) / 1000,
-        chase: !!l.chase, noStats: !!l.noStats, statsQuality: l.statsQuality,
+        chase: !!l.chase, noStats: !!l.noStats, statsQuality: l.statsQuality, lowerLeague: !!l.lowerLeague,
         xgHome: l.xgHome, xgAway: l.xgAway, reason: l.reason,
       })),
       note: reached ? null : 'Fixture pool ran out before the target — this is the closest the pool supports. Try the weekend pool for bigger targets.',
