@@ -152,26 +152,37 @@ async function generate() {
 }
 $('genBtn').onclick = generate;
 
+const auditDetail = (l) =>
+  (l.statsQuality === 'proxy' ? ' <span class="tag">no-stats proxy</span>' : '') +
+  (l.pushProb ? '<br><span class="muted">push ' + pct(l.pushProb) + ' (refund, not a loss)</span>' : '') +
+  (l.reason ? '<br><span class="muted">' + esc(l.reason) + '</span>' : '') +
+  (l.flags && l.flags.length ? '<br><span class="muted">' + esc(l.flags.join('; ')) + '</span>' : '');
 async function audit() {
-  const btn = $('auditBtn'); btn.disabled = true; btn.textContent = 'Auditing…';
+  const btn = $('auditBtn'); btn.disabled = true;
+  const stages = ['Loading your code…','Fetching team stats (home/away splits, blank rates)…','Running the 8-2-3-2-2 audit…','Booking the trimmed code…'];
+  let si = 0; btn.textContent = stages[0];
+  const ticker = setInterval(() => { si = Math.min(si + 1, stages.length - 1); btn.textContent = stages[si]; }, 6000);
   $('err').classList.add('hidden');
   try {
     const d = await post('/api/audit', {code: $('auditCode').value, seed: $('seed').value});
     if (!$('seed').value.trim()) $('seed').value = d.seed;
     const stageHtml = d.stages.filter(s => s.removed.length).map(s =>
       `<h3>Removed — ${esc(s.stage)} (${s.removed.length})</h3>` +
-      s.removed.map(l => legRow(l, l.flags && l.flags.length ?
-        '<br><span class="muted">' + esc(l.flags.join('; ')) + '</span>' : '')).join('')).join('');
+      s.removed.map(l => legRow(l, auditDetail(l))).join('')).join('');
     $('auditOut').innerHTML = codeBlock(d) +
       `<p class="arith">${esc(d.arithmetic)}</p>
        <p class="muted">Seed used: <b>${esc(d.seed)}</b> · kept total odds ${d.totalOdds}. ${esc(d.randomNote)}</p>
+       ${d.coverage ? '<p class="muted">Real team stats: ' + d.coverage.full + ' full (splits + blank rates), ' +
+         d.coverage.table + ' table-only, ' + d.coverage.proxy + ' proxy of ' + d.coverage.candidates +
+         ' legs. Probabilities are modelled from stats for the exact selection — odds never rank safety.</p>' : ''}
        ${d.suspended.length ? '<h3>Removed — suspended/live (' + d.suspended.length + ')</h3>' +
          d.suspended.map(l => legRow(l, '<br><span class="muted">' + esc(l.reason) + '</span>')).join('') : ''}
        ${d.duplicates.length ? '<h3>Removed — duplicates (' + d.duplicates.length + ')</h3>' +
-         d.duplicates.map(l => legRow(l)).join('') : ''}
+         d.duplicates.map(l => legRow(l, auditDetail(l))).join('') : ''}
        ${stageHtml}
-       <h3>Kept (${d.keptCount})</h3>` + d.kept.map(l => legRow(l)).join('');
+       <h3>Kept (${d.keptCount})</h3>` + d.kept.map(l => legRow(l, auditDetail(l))).join('');
   } catch (e) { showError(e.message, audit); }
+  clearInterval(ticker);
   btn.disabled = false; btn.textContent = 'Audit & trim my code';
 }
 $('auditBtn').onclick = audit;
